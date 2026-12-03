@@ -37,6 +37,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -77,6 +78,25 @@ class SecurityBehaviorTest {
     void unauthenticatedMeReturns401() throws Exception {
         mockMvc.perform(get("/api/me"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void selfServiceRequiresASupportedRoleAndCsrfForWrites() throws Exception {
+        mockMvc.perform(get("/api/me/profile").with(user("hq").roles("HQ")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/me/profile/contact").with(user("patient").roles("PATIENT"))
+                        .contentType("application/json").content("{}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void officeUserCanReadOwnProfile() throws Exception {
+        AppUser officeUser = new AppUser();
+        officeUser.setUsername("clinician");
+        officeUser.setRoles(Set.of(Role.OFFICE));
+        when(userRepository.findByUsername("clinician")).thenReturn(Optional.of(officeUser));
+        mockMvc.perform(get("/api/me/profile").with(user("clinician").roles("OFFICE")))
+                .andExpect(status().isOk());
     }
 
     @Test

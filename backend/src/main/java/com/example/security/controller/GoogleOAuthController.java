@@ -64,7 +64,7 @@ public class GoogleOAuthController {
         AppUser user = userService.findByUsername(authentication.getName())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
         return new GoogleLinkStatusResponse(available, user.getGoogleSubject() != null,
-                user.isEmailVerified() ? user.getEmail() : null, user.getGoogleLinkedAt());
+                user.isEmailVerified() ? userService.readEmail(user) : null, user.getGoogleLinkedAt());
     }
 
     @PostMapping("/link")
@@ -72,7 +72,7 @@ public class GoogleOAuthController {
         requireAvailable();
         AppUser user = userService.findByUsername(authentication.getName())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
-        if (!user.isEmailVerified() || user.getEmail() == null) {
+        if (!user.isEmailVerified() || userService.readEmail(user) == null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Verify the application's email address before linking Google");
         }

@@ -156,10 +156,10 @@ public class UserService {
         }
 
         AppUser user = userRepository.findByUsername(username).orElseThrow(() -> new IllegalArgumentException("User not found: " + username));
-        String normalizedEmail = proposedEmail.trim().toLowerCase();
+        String normalizedEmail = proposedEmail.trim().toLowerCase(java.util.Locale.ROOT);
         String rawToken = newToken();
 
-        user.setPendingEmail(normalizedEmail);
+        user.setPendingEmailEncrypted(crypto.encryptEmail(normalizedEmail));
         user.setEmailVerificationTokenHash(hashToken(rawToken));
         user.setEmailVerificationExpiresAt(Instant.now().plus(EMAIL_TOKEN_LIFETIME));
         AppUser saved = userRepository.save(user);
@@ -181,23 +181,30 @@ public class UserService {
         AppUser user = found.get();
         if (user.getEmailVerificationExpiresAt() == null || user.getEmailVerificationExpiresAt().isBefore(Instant.now())) return false;
 
-        user.setEmail(user.getPendingEmail());
+        String pending = crypto.decryptEmail(user.getPendingEmailEncrypted());
+        if (pending == null) return false;
+        user.setEmailLookupHash(crypto.emailLookup(pending));
+        user.setEmailEncrypted(user.getPendingEmailEncrypted());
         user.setEmailVerified(true);
-        user.setPendingEmail(null);
+        user.setPendingEmailEncrypted(null);
         user.setEmailVerificationTokenHash(null);
         user.setEmailVerificationExpiresAt(null);
-        userRepository.save(user);
+        try {
+            userRepository.save(user);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            return false;
+        }
         return true;
     }
 
     public void sendForgotPasswordEmailIfVerifiedEmailExists(String email) {
         if (email == null || email.isBlank()) return;
-        userRepository.findByEmailAndEmailVerifiedTrue(email.trim().toLowerCase()).ifPresent(this::sendPasswordResetEmail);
+        userRepository.findByEmailLookupHashAndEmailVerifiedTrue(crypto.emailLookup(email)).ifPresent(this::sendPasswordResetEmail);
     }
 
     public void sendPasswordChangeLinkForUsername(String username) {
         AppUser user = userRepository.findByUsername(username).orElseThrow(() -> new IllegalArgumentException("User not found: " + username));
-        if (user.getEmail() == null || !user.isEmailVerified()) {
+        if (readEmail(user) == null || !user.isEmailVerified()) {
             throw new ApiConflictException("No verified email is available for this user");
         }
         sendPasswordResetEmail(user);
@@ -214,7 +221,7 @@ public class UserService {
                 .queryParam("token", rawToken)
                 .toUriString();
 
-        emailService.sendPasswordResetEmail(user.getEmail(), resetUrl);
+        emailService.sendPasswordResetEmail(readEmail(user), resetUrl);
     }
 
     public boolean resetPasswordWithToken(String rawToken, String newPassword) {
@@ -250,13 +257,36 @@ public class UserService {
         return toDto(userRepository.save(user));
     }
 
+    public UserDto updateContactDetails(String username, String displayName, String telephone) {
+        AppUser user = userRepository.findByUsername(username)
+                .orElseThrow(() -> new IllegalArgumentException("User not found: " + username));
+        user.setDisplayNameEncrypted(crypto.encryptBlankAsNull(displayName));
+        user.setDisplayNameLookupHash(crypto.lookupHashNullable(displayName));
+        user.setTelephoneEncrypted(crypto.encryptBlankAsNull(telephone));
+        return toDto(userRepository.save(user));
+    }
+
+    public UserDto updateProfile(String username, String displayName, String telephone, String officeId) {
+        AppUser user = userRepository.findByUsername(username)
+                .orElseThrow(() -> new IllegalArgumentException("User not found: " + username));
+        user.setDisplayNameEncrypted(crypto.encryptBlankAsNull(displayName));
+        user.setDisplayNameLookupHash(crypto.lookupHashNullable(displayName));
+        user.setTelephoneEncrypted(crypto.encryptBlankAsNull(telephone));
+        user.setOfficeId(normalizeOfficeId(officeId));
+        return toDto(userRepository.save(user));
+    }
+
+    public String readEmail(AppUser user) {
+        return crypto.decryptEmail(user.getEmailEncrypted());
+    }
+
     public UserDto toDto(AppUser user) {
         return new UserDto(
                 user.getId(),
                 user.getUsername(),
-                user.getEmail(),
+                readEmail(user),
                 user.isEmailVerified(),
-                user.getPendingEmail(),
+                crypto.decryptEmail(user.getPendingEmailEncrypted()),
                 user.getRoles(),
                 user.getOfficeId(),
                 crypto.decryptNullable(user.getDisplayNameEncrypted()),

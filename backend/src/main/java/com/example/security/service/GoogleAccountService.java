@@ -18,8 +18,11 @@ import java.util.Optional;
 public class GoogleAccountService {
     private final UserRepository userRepository;
 
-    public GoogleAccountService(UserRepository userRepository) {
+    private final com.example.security.crypto.FieldCryptoService crypto;
+
+    public GoogleAccountService(UserRepository userRepository, com.example.security.crypto.FieldCryptoService crypto) {
         this.userRepository = userRepository;
+        this.crypto = crypto;
     }
 
     public Optional<AppUser> findLinkedUser(String subject) {
@@ -34,10 +37,10 @@ public class GoogleAccountService {
 
         AppUser user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
-        if (!user.isEmailVerified() || user.getEmail() == null) {
+        if (!user.isEmailVerified() || crypto.decryptEmail(user.getEmailEncrypted()) == null) {
             throw new IllegalArgumentException("Verify the application's email address before linking Google");
         }
-        if (googleEmail == null || !user.getEmail().equals(googleEmail.trim().toLowerCase(Locale.ROOT))) {
+        if (googleEmail == null || !crypto.decryptEmail(user.getEmailEncrypted()).equals(googleEmail.trim().toLowerCase(Locale.ROOT))) {
             throw new IllegalArgumentException("The Google email must match the application's verified email");
         }
 

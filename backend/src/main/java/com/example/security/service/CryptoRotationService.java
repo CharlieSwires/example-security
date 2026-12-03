@@ -134,6 +134,10 @@ public class CryptoRotationService {
                 String displayName = oldCrypto.decryptNullable(user.getDisplayNameEncrypted());
                 String telephone = oldCrypto.decryptNullable(user.getTelephoneEncrypted());
                 String totpSecret = oldCrypto.decryptNullable(user.getTotpSecretEncrypted());
+                String email = oldCrypto.decryptEmail(user.getEmailEncrypted());
+                user.setEmailEncrypted(newCrypto.encryptEmail(email));
+                user.setEmailLookupHash(newCrypto.emailLookup(email));
+                user.setPendingEmailEncrypted(newCrypto.encryptEmail(oldCrypto.decryptEmail(user.getPendingEmailEncrypted())));
                 user.setDisplayNameEncrypted(newCrypto.encryptBlankAsNull(displayName));
                 user.setDisplayNameLookupHash(newCrypto.lookupHashNullable(displayName));
                 user.setTelephoneEncrypted(newCrypto.encryptBlankAsNull(telephone));
@@ -154,6 +158,7 @@ public class CryptoRotationService {
             for (OfficeAccount office : page.getContent()) {
                 String address = oldCrypto.decryptNullable(office.getAddressEncrypted());
                 String telephone = oldCrypto.decryptNullable(office.getTelephoneEncrypted());
+                office.setEmailEncrypted(newCrypto.encryptEmail(oldCrypto.decryptEmail(office.getEmailEncrypted())));
                 office.setAddressEncrypted(newCrypto.encryptBlankAsNull(address));
                 office.setTelephoneEncrypted(newCrypto.encryptBlankAsNull(telephone));
             }

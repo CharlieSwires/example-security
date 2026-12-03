@@ -106,6 +106,24 @@ public class FieldCryptoService {
         }
     }
 
+    public String encryptEmail(String address) {
+        if (address == null || address.isBlank()) return null;
+        if (!enabled) throw new IllegalStateException("Email storage requires field encryption");
+        return encryptNullable(address.trim().toLowerCase(java.util.Locale.ROOT));
+    }
+
+    public String decryptEmail(String stored) {
+        if (stored == null) return null;
+        if (!enabled || !stored.startsWith(PREFIX)) throw new IllegalStateException("Invalid encrypted email or field encryption disabled");
+        return decryptNullable(stored);
+    }
+
+    public String emailLookup(String address) {
+        if (address == null || address.isBlank()) return null;
+        if (!enabled) throw new IllegalStateException("Email lookup requires field encryption");
+        return lookupHashNullable("email:" + address.trim());
+    }
+
     public String encryptNullable(String plaintext) {
         if (plaintext == null) return null;
         if (!enabled) return plaintext;

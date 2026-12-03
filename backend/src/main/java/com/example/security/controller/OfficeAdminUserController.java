@@ -11,6 +11,7 @@ import com.example.security.dto.PageResponse;
 import com.example.security.dto.UpdateEmailRequest;
 import com.example.security.dto.UpdatePasswordRequest;
 import com.example.security.dto.UpdateRolesRequest;
+import com.example.security.dto.UpdateUserContactRequest;
 import com.example.security.dto.UserDto;
 import com.example.security.model.AppUser;
 import com.example.security.model.Role;
@@ -66,13 +67,30 @@ public class OfficeAdminUserController {
                               Authentication authentication,
                               HttpServletRequest httpRequest) {
         AppUser current = currentUser(authentication);
-        String chosenOfficeId = chooseOfficeId(current, officeId == null ? request.officeId() : officeId);
+        String chosenOfficeId = isHqOrSuper(current)
+                ? chooseOfficeId(current, officeId)
+                : requiredOfficeId(current);
         Set<Role> roles = allowedRolesOnly(request.roles());
         UserDto created = userService.toDto(userService.createUser(request.username(), request.password(), request.email(), roles,
                 chosenOfficeId, request.displayName(), request.telephone()));
         auditService.record("OFFICE_ADMIN_USER_CREATED", authentication.getName(), created.username(), true,
                 "office_admin_created_user", httpRequest, Map.of("officeId", chosenOfficeId, "roles", String.valueOf(created.roles())));
         return created;
+    }
+
+    @PutMapping("/{username}/contact")
+    public UserDto updateContact(@PathVariable String username,
+                                 @Valid @RequestBody UpdateUserContactRequest request,
+                                 @RequestParam(required = false) String officeId,
+                                 Authentication authentication,
+                                 HttpServletRequest httpRequest) {
+        AppUser current = currentUser(authentication);
+        String chosenOfficeId = chooseOfficeId(current, officeId);
+        ensureManagedUser(username, chosenOfficeId);
+        UserDto updated = userService.updateContactDetails(username, request.displayName(), request.telephone());
+        auditService.record("OFFICE_ADMIN_USER_CONTACT_CHANGED", authentication.getName(), username, true,
+                "office_admin_changed_user_contact", httpRequest, Map.of("officeId", chosenOfficeId));
+        return updated;
     }
 
     @PutMapping("/{username}/roles")

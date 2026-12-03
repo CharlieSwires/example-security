@@ -78,7 +78,7 @@ public class OfficeService {
         office.setDisplayName(blankToNull(request.displayName()) == null ? titleCase(officeId) + " Ophthalmic Clinic" : request.displayName());
         office.setAddressEncrypted(crypto.encryptBlankAsNull(request.address()));
         office.setTelephoneEncrypted(crypto.encryptBlankAsNull(request.telephone()));
-        office.setEmail(request.email());
+        office.setEmailEncrypted(crypto.encryptEmail(request.email()));
         office.setCreatedAt(Instant.now());
         return toDto(officeRepository.save(office));
     }
@@ -145,7 +145,7 @@ public class OfficeService {
                 office.getDisplayName(),
                 crypto.decryptNullable(office.getAddressEncrypted()),
                 crypto.decryptNullable(office.getTelephoneEncrypted()),
-                office.getEmail()
+                crypto.decryptEmail(office.getEmailEncrypted())
         );
     }
 

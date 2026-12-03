@@ -28,7 +28,7 @@ public class OfficeAccount {
     private String displayName;
     private String addressEncrypted;
     private String telephoneEncrypted;
-    private String email;
+    private String emailEncrypted;
     private Instant createdAt;
 
     public String getId() { return id; }
@@ -39,7 +39,7 @@ public class OfficeAccount {
     public String getDisplayName() { return displayName; }
     public String getAddressEncrypted() { return addressEncrypted; }
     public String getTelephoneEncrypted() { return telephoneEncrypted; }
-    public String getEmail() { return email; }
+    public String getEmailEncrypted() { return emailEncrypted; }
     public Instant getCreatedAt() { return createdAt; }
 
     public void setId(String id) { this.id = id; }
@@ -50,6 +50,6 @@ public class OfficeAccount {
     public void setDisplayName(String displayName) { this.displayName = displayName == null || displayName.isBlank() ? null : displayName.trim(); }
     public void setAddressEncrypted(String addressEncrypted) { this.addressEncrypted = addressEncrypted; }
     public void setTelephoneEncrypted(String telephoneEncrypted) { this.telephoneEncrypted = telephoneEncrypted; }
-    public void setEmail(String email) { this.email = email == null || email.isBlank() ? null : email.trim().toLowerCase(); }
+    public void setEmailEncrypted(String value) { this.emailEncrypted = value; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }

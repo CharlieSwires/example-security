@@ -32,6 +32,8 @@ It is a reference implementation, not a certified clinical product. A real deplo
 - Office administrators manage permitted users and appointments within their practice.
 - HQ users manage offices and move patients or clinicians between practices.
 - SUPER users administer the system and select an office context.
+- Every newly created user must belong to an existing office. SUPER selects the office explicitly; an `OFFICE_ADMIN` creation always inherits the administrator's own office and cannot override it in the request.
+- SUPER can edit a user's long name, telephone and office. `OFFICE_ADMIN` can edit long name and telephone only for permitted users in its own office.
 - Names, telephone numbers, prescriptions and clinical notes are encrypted at rest.
 - Current prescriptions and dated historical note prescriptions are retained separately.
 - Lists are paginated at 50 records per page.
@@ -275,6 +277,30 @@ All paths are beneath `/ExampleSecurity` through the backend context path.
 | `/api/admin/**` | `SUPER` |
 
 Controller and service checks further restrict users to permitted patient and office data.
+
+### User administration rules
+
+Existing databases must complete the [offline email encryption migration](README-Email-Encryption-Migration.md)
+before the updated backend is started.
+
+PATIENT, OFFICE, OFFICE_ADMIN and SUPER users can use **My profile** to edit their own long name and
+telephone and request a new email. The current email stays active until the
+user clicks the verification link sent to the new address. These controls do
+not change roles, office assignments or historical appointment records.
+
+| Operation | `OFFICE_ADMIN` | `SUPER` |
+|---|---|---|
+| Create user | Office is inherited from the signed-in administrator | An existing office must be selected |
+| Edit long name and telephone | Users in the administrator's own office only | Any user |
+| Change office | Not permitted | Permitted; target office must exist |
+| Assign roles | `PATIENT`, `OFFICE`, `OFFICE_ADMIN` only | Any application role |
+
+Office selection is enforced by the backend, not only by the React form. The
+SUPER profile update endpoint is `PUT /api/admin/users/{username}/profile`.
+The office-admin contact update endpoint is
+`PUT /api/office-admin/users/{username}/contact`; it verifies both the target
+user's office and manageable roles before writing encrypted name or telephone
+fields.
 
 ## Testing and builds
 

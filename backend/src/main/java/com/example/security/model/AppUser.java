@@ -24,10 +24,11 @@ public class AppUser {
     private String username;
 
     @Indexed(unique = true, sparse = true)
-    private String email;
+    private String emailLookupHash;
+    private String emailEncrypted;
 
     private boolean emailVerified;
-    private String pendingEmail;
+    private String pendingEmailEncrypted;
     private String emailVerificationTokenHash;
     private Instant emailVerificationExpiresAt;
     private String passwordResetTokenHash;
@@ -61,9 +62,10 @@ public class AppUser {
 
     public String getId() { return id; }
     public String getUsername() { return username; }
-    public String getEmail() { return email; }
+    public String getEmailEncrypted() { return emailEncrypted; }
+    public String getEmailLookupHash() { return emailLookupHash; }
     public boolean isEmailVerified() { return emailVerified; }
-    public String getPendingEmail() { return pendingEmail; }
+    public String getPendingEmailEncrypted() { return pendingEmailEncrypted; }
     public String getEmailVerificationTokenHash() { return emailVerificationTokenHash; }
     public Instant getEmailVerificationExpiresAt() { return emailVerificationExpiresAt; }
     public String getPasswordResetTokenHash() { return passwordResetTokenHash; }
@@ -85,9 +87,10 @@ public class AppUser {
 
     public void setId(String id) { this.id = id; }
     public void setUsername(String username) { this.username = username; }
-    public void setEmail(String email) { this.email = email; }
+    public void setEmailEncrypted(String value) { this.emailEncrypted = value; }
+    public void setEmailLookupHash(String value) { this.emailLookupHash = value; }
     public void setEmailVerified(boolean emailVerified) { this.emailVerified = emailVerified; }
-    public void setPendingEmail(String pendingEmail) { this.pendingEmail = pendingEmail; }
+    public void setPendingEmailEncrypted(String value) { this.pendingEmailEncrypted = value; }
     public void setEmailVerificationTokenHash(String emailVerificationTokenHash) { this.emailVerificationTokenHash = emailVerificationTokenHash; }
     public void setEmailVerificationExpiresAt(Instant emailVerificationExpiresAt) { this.emailVerificationExpiresAt = emailVerificationExpiresAt; }
     public void setPasswordResetTokenHash(String passwordResetTokenHash) { this.passwordResetTokenHash = passwordResetTokenHash; }

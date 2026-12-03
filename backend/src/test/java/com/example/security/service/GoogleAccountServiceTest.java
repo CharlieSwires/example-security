@@ -14,7 +14,8 @@ import static org.mockito.Mockito.when;
 
 class GoogleAccountServiceTest {
     private final UserRepository users = mock(UserRepository.class);
-    private final GoogleAccountService service = new GoogleAccountService(users);
+    private final com.example.security.crypto.FieldCryptoService crypto = com.example.security.crypto.FieldCryptoService.forPassphrase("test-passphrase-only", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+    private final GoogleAccountService service = new GoogleAccountService(users, crypto);
 
     @Test
     void linksOnlyWhenVerifiedEmailsMatch() {
@@ -55,7 +56,7 @@ class GoogleAccountServiceTest {
     private AppUser user(String username, String email, boolean verified) {
         AppUser user = new AppUser();
         user.setUsername(username);
-        user.setEmail(email);
+        user.setEmailEncrypted(crypto.encryptEmail(email));
         user.setEmailVerified(verified);
         return user;
     }

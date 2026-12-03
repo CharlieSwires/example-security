@@ -569,6 +569,7 @@ function Dashboard({ session, onLogout }) {
           {error && <div className="alert alert-danger mt-3 mb-0">{error}</div>}
         </div>
 
+        {hasAnyRole(roles, ['PATIENT', 'OFFICE', 'OFFICE_ADMIN', 'SUPER']) && <MyProfile key={session.username} />}
         <MfaPanel />
 
         <div className="screen-tabs card border-0 shadow-sm mb-4">
@@ -592,6 +593,68 @@ function Dashboard({ session, onLogout }) {
         {renderScreen()}
       </div>
     </main>
+  );
+}
+
+function MyProfile() {
+  const [profile, setProfile] = useState(null);
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    apiFetch('/api/me/profile').then(data => {
+      if (!active) return;
+      setProfile(data);
+      setName(data.displayName ?? '');
+      setPhone(data.telephone ?? '');
+    }).catch(error => {
+      if (active) setFeedback({ error: true, text: error.message });
+    });
+    return () => { active = false; };
+  }, []);
+
+  async function save(event, section, body) {
+    event.preventDefault();
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const updated = await apiFetch('/api/me/profile/' + section, { method: 'PUT', body: JSON.stringify(body) });
+      setProfile(updated);
+      if (section === 'email') setEmail('');
+      setFeedback({ text: section === 'email'
+        ? 'Check your new inbox for the verification link. Your current email stays in use until you verify the new one.'
+        : 'Contact details saved.' });
+    } catch (error) {
+      setFeedback({ error: true, text: error.message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card mb-3">
+      <div className="card-body">
+        <h2 className="h4">My profile</h2>
+        {feedback && <div role="status" className={feedback.error ? 'alert alert-danger' : 'alert alert-success'}>{feedback.text}</div>}
+        {profile && <>
+          <form className="row g-2 align-items-end mb-3" onSubmit={event => save(event, 'contact', { displayName: name, telephone: phone })}>
+            <label className="col-md-4">Long name<input className="form-control" autoComplete="name" maxLength={200} value={name} onChange={event => setName(event.target.value)} /></label>
+            <label className="col-md-4">Telephone<input className="form-control" type="tel" autoComplete="tel" maxLength={40} value={phone} onChange={event => setPhone(event.target.value)} /></label>
+            <div className="col-md-auto"><button className="btn btn-primary" disabled={busy}>Save contact details</button></div>
+          </form>
+          <p className="mb-1">Current email: {profile.email || 'None'}{profile.emailVerified ? ' (verified)' : ''}</p>
+          {profile.pendingEmail && <p>Awaiting verification: {profile.pendingEmail}</p>}
+          <form className="row g-2 align-items-end" onSubmit={event => save(event, 'email', { email })}>
+            <label className="col-md-5">New email<input className="form-control" type="email" autoComplete="email" maxLength={254} value={email} onChange={event => setEmail(event.target.value)} required /></label>
+            <div className="col-md-auto"><button className="btn btn-outline-primary" disabled={busy}>Send verification link</button></div>
+          </form>
+        </>}
+      </div>
+    </section>
   );
 }
 
@@ -1804,8 +1867,11 @@ function AdminPanel({
   selectedOfficeId = '',
   defaultOfficeId = ''
 }) {
+  const isSuperAdministration = endpointBase === '/api/admin/users';
+  const inheritedOfficeId = selectedOfficeId || defaultOfficeId || session.officeId || '';
   const blankForm = useMemo(() => ({ username: '', password: '', email: '', officeId: defaultOfficeId || '', displayName: '', telephone: '', roles: ['PATIENT'] }), [defaultOfficeId]);
   const [users, setUsers] = useState([]);
+  const [officeOptions, setOfficeOptions] = useState([]);
   const [page, setPage] = useState(0);
   const [pageInfo, setPageInfo] = useState(readPagedPayload([]));
   const [form, setForm] = useState(blankForm);
@@ -1834,6 +1900,13 @@ function AdminPanel({
   }, [page, endpointBase, selectedOfficeId]);
 
   useEffect(() => {
+    if (!isSuperAdministration) return;
+    apiFetch(pagePath('/api/hq/offices', 0), { method: 'GET' })
+      .then(data => setOfficeOptions(readPagedPayload(data).content))
+      .catch(() => setError('Could not load offices for user administration.'));
+  }, [isSuperAdministration]);
+
+  useEffect(() => {
     setForm(current => ({ ...current, officeId: defaultOfficeId || '' }));
   }, [defaultOfficeId]);
 
@@ -1856,7 +1929,10 @@ function AdminPanel({
 
       await apiFetch(userAdminPath(), {
         method: 'POST',
-        body: JSON.stringify({ ...form, officeId: selectedOfficeId || form.officeId })
+        body: JSON.stringify({
+          ...form,
+          officeId: isSuperAdministration ? form.officeId : undefined
+        })
       });
 
       setForm(blankForm);
@@ -1881,6 +1957,29 @@ function AdminPanel({
       await loadUsers();
     } catch (err) {
       setError(`Could not update roles for ${username}.`);
+    }
+  }
+
+  async function saveProfile(username, displayName, telephone, officeId) {
+    setError('');
+    setMessage('');
+
+    try {
+      const suffix = isSuperAdministration ? 'profile' : 'contact';
+      await apiFetch(userAdminPath(`/${encodeURIComponent(username)}/${suffix}`), {
+        method: 'PUT',
+        body: JSON.stringify({
+          displayName,
+          telephone,
+          ...(isSuperAdministration ? { officeId } : {})
+        })
+      });
+      setMessage(`Name${isSuperAdministration ? ', telephone and office' : ' and telephone'} updated for ${username}.`);
+      await loadUsers();
+      return true;
+    } catch (err) {
+      setError(err.message || `Could not update details for ${username}.`);
+      return false;
     }
   }
 
@@ -1962,7 +2061,7 @@ function AdminPanel({
             </div>
 
             <div className="col-md-2">
-              <label className="form-label">Actual name</label>
+              <label className="form-label">Long name</label>
               <input className="form-control" value={form.displayName} onChange={event => setForm({ ...form, displayName: event.target.value })} />
             </div>
 
@@ -1972,8 +2071,18 @@ function AdminPanel({
             </div>
 
             <div className="col-md-2">
-              <label className="form-label">Office ID</label>
-              <input className="form-control" value={form.officeId} onChange={event => setForm({ ...form, officeId: event.target.value })} placeholder="goole" />
+              <label className="form-label">Office</label>
+              {isSuperAdministration ? (
+                <select className="form-select" value={form.officeId} onChange={event => setForm({ ...form, officeId: event.target.value })} required>
+                  <option value="">Select an office</option>
+                  {officeOptions.map(office => (
+                    <option key={office.officeId} value={office.officeId}>{office.displayName || office.officeId} ({office.officeId})</option>
+                  ))}
+                </select>
+              ) : (
+                <input className="form-control" value={inheritedOfficeId} readOnly aria-label="Inherited office" />
+              )}
+              {!isSuperAdministration && <div className="form-text">Inherited from your office-admin account.</div>}
             </div>
 
             <div className="col-md-3">
@@ -1993,10 +2102,13 @@ function AdminPanel({
 
           <div className="table-responsive scrollable-list-50">
             <table className="table align-middle">
-              <thead><tr><th>Username</th><th>Actual name / telephone</th><th>Email</th><th>Office</th><th>Patient/office roles</th><th>New password</th><th className="text-end">Actions</th></tr></thead>
+              <thead><tr><th>Username</th><th>Long name / telephone</th><th>Email</th><th>Office</th><th>Patient/office roles</th><th>New password</th><th className="text-end">Actions</th></tr></thead>
               <tbody>
               {users.map(user => (
-                <UserRow key={user.id} user={user} currentUsername={session.username} managedRoles={managedRoles} onSaveRoles={saveRoles} onProposeEmail={proposeEmail} onUpdatePassword={updatePassword} onDelete={deleteUser} />
+                <UserRow key={user.id} user={user} currentUsername={session.username} managedRoles={managedRoles}
+                  officeOptions={officeOptions} canEditOffice={isSuperAdministration}
+                  onSaveProfile={saveProfile} onSaveRoles={saveRoles} onProposeEmail={proposeEmail}
+                  onUpdatePassword={updatePassword} onDelete={deleteUser} />
               ))}
               </tbody>
             </table>
@@ -2008,10 +2120,20 @@ function AdminPanel({
   );
 }
 
-function UserRow({ user, currentUsername, managedRoles = APP_ROLES, onSaveRoles, onProposeEmail, onUpdatePassword, onDelete }) {
+function UserRow({ user, currentUsername, managedRoles = APP_ROLES, officeOptions = [], canEditOffice = false, onSaveProfile, onSaveRoles, onProposeEmail, onUpdatePassword, onDelete }) {
   const [roles, setRoles] = useState(normaliseRoles(user.roles ?? []));
+  const [displayName, setDisplayName] = useState(user.displayName ?? '');
+  const [telephone, setTelephone] = useState(user.telephone ?? '');
+  const [officeId, setOfficeId] = useState(user.officeId ?? '');
   const [newPassword, setNewPassword] = useState('');
   const [proposedEmail, setProposedEmail] = useState('');
+
+  useEffect(() => {
+    setRoles(normaliseRoles(user.roles ?? []));
+    setDisplayName(user.displayName ?? '');
+    setTelephone(user.telephone ?? '');
+    setOfficeId(user.officeId ?? '');
+  }, [user]);
 
   function toggle(role) {
     setRoles(roles.includes(role) ? roles.filter(item => item !== role) : [...roles, role]);
@@ -2035,8 +2157,8 @@ function UserRow({ user, currentUsername, managedRoles = APP_ROLES, onSaveRoles,
     <tr>
       <td className="fw-semibold">{user.username}</td>
       <td>
-        <div>{user.displayName || <span className="text-secondary">No actual name</span>}</div>
-        {user.telephone && <div className="small text-secondary">{user.telephone}</div>}
+        <input className="form-control form-control-sm mb-2" value={displayName} onChange={event => setDisplayName(event.target.value)} placeholder="Long name" />
+        <input className="form-control form-control-sm" value={telephone} onChange={event => setTelephone(event.target.value)} placeholder="Telephone" />
       </td>
       <td>
         <div>{user.email ? user.email : <span className="text-secondary">No verified email</span>}</div>
@@ -2047,7 +2169,18 @@ function UserRow({ user, currentUsername, managedRoles = APP_ROLES, onSaveRoles,
           <button className="btn btn-outline-secondary" onClick={sendVerification} disabled={!proposedEmail.trim()}>Verify</button>
         </div>
       </td>
-      <td>{user.officeId ? <span className="badge text-bg-light border">{user.officeId}</span> : <span className="text-secondary">Global / none</span>}</td>
+      <td>
+        {canEditOffice ? (
+          <select className="form-select form-select-sm" value={officeId} onChange={event => setOfficeId(event.target.value)} required>
+            <option value="">Select an office</option>
+            {officeOptions.map(office => (
+              <option key={office.officeId} value={office.officeId}>{office.displayName || office.officeId} ({office.officeId})</option>
+            ))}
+          </select>
+        ) : (
+          user.officeId ? <span className="badge text-bg-light border">{user.officeId}</span> : <span className="text-secondary">No office</span>
+        )}
+      </td>
       <td>
         <div className="d-flex gap-3 flex-wrap">
           {managedRoles.map(role => (
@@ -2062,6 +2195,7 @@ function UserRow({ user, currentUsername, managedRoles = APP_ROLES, onSaveRoles,
         <input className="form-control form-control-sm" type="password" placeholder="New password" value={newPassword} onChange={event => setNewPassword(event.target.value)} />
       </td>
       <td className="text-end text-nowrap">
+        <button className="btn btn-outline-success btn-sm me-2" onClick={() => onSaveProfile(user.username, displayName, telephone, officeId)} disabled={canEditOffice && !officeId}>Save details</button>
         <button className="btn btn-outline-primary btn-sm me-2" onClick={() => onSaveRoles(user.username, roles)}>Save roles</button>
         <button className="btn btn-outline-secondary btn-sm me-2" onClick={updatePassword} disabled={!newPassword.trim()}>Update pw</button>
         <button className="btn btn-outline-danger btn-sm" disabled={user.username === currentUsername} onClick={() => onDelete(user.username)}>Delete</button>
