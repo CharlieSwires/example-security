@@ -448,19 +448,26 @@ function Dashboard({ session, onLogout }) {
   const defaultScreen = isSuper ? 'super' : canHq ? 'hq' : canOfficeAdmin ? 'admin' : canOffice ? 'office' : 'patient';
   const [activeScreen, setActiveScreen] = useState(defaultScreen);
   const [offices, setOffices] = useState([]);
-  const [selectedOfficeId, setSelectedOfficeId] = useState('');
+  const [selectedOfficeId, setSelectedOfficeId] = useState(() => isSuper ? '' : session.officeId || '');
+  const [officeContextError, setOfficeContextError] = useState('');
 
   async function loadOfficesForContext() {
     if (!canHq) return;
     try {
-      const data = await apiFetch(pagePath('/api/hq/offices', 0), { method: 'GET' });
-      const pagePayload = readPagedPayload(data);
-      setOffices(pagePayload.content);
-      if (!selectedOfficeId && pagePayload.content.length > 0) {
-        setSelectedOfficeId(pagePayload.content[0].officeId);
-      }
+      const available = [];
+      let page = 0;
+      let pagePayload;
+      do {
+        pagePayload = readPagedPayload(await apiFetch(pagePath('/api/hq/offices', page++), { method: 'GET' }));
+        available.push(...pagePayload.content);
+      } while (page < pagePayload.totalPages);
+      setOffices(available);
+      setSelectedOfficeId(current => available.some(office => office.officeId === current)
+        ? current
+        : available.find(office => office.officeId === session.officeId)?.officeId || available[0]?.officeId || '');
+      setOfficeContextError('');
     } catch (err) {
-      // Keep the dashboard usable if no offices have been created yet.
+      setOfficeContextError('Could not load offices.');
     }
   }
 
@@ -503,7 +510,12 @@ function Dashboard({ session, onLogout }) {
       case 'office':
         return canOffice ? <OfficeClinicianScreen selectedOfficeId={isSuper ? selectedOfficeId : ''} /> : <AccessPanel title="Office / clinicians" />;
       case 'admin':
-        return canOfficeAdmin ? <OfficeAdminScreen session={session} selectedOfficeId={isSuper ? selectedOfficeId : ''} /> : <AccessPanel title="Office admin" />;
+        if (!canOfficeAdmin) return <AccessPanel title="Office admin" />;
+        if (canHq && !offices.some(office => office.officeId === selectedOfficeId)) {
+          return <div className="alert alert-info">Select an office to open Office Admin.</div>;
+        }
+        return <OfficeAdminScreen key={canHq ? selectedOfficeId : session.officeId}
+          session={session} selectedOfficeId={canHq ? selectedOfficeId : ''} />;
       case 'hq':
         return canHq ? <HqScreen onOfficesChanged={loadOfficesForContext} /> : <AccessPanel title="HQ" />;
       case 'super':
@@ -541,16 +553,17 @@ function Dashboard({ session, onLogout }) {
               </button>
             </div>
           </div>
-          {isSuper && (
+          {canHq && (
             <div className="mt-3 p-3 bg-white rounded-3 border">
-              <label className="form-label fw-semibold">SUPER active office context</label>
-              <select className="form-select" value={selectedOfficeId} onChange={event => setSelectedOfficeId(event.target.value)}>
-                <option value="">All offices / no office selected</option>
+              <label className="form-label fw-semibold" htmlFor="active-office-context">{isSuper ? 'SUPER' : 'HQ'} active office context</label>
+              <select id="active-office-context" className="form-select" value={selectedOfficeId} onChange={event => setSelectedOfficeId(event.target.value)}>
+                <option value="">Select an office</option>
                 {offices.map(office => (
                   <option key={office.officeId} value={office.officeId}>{office.displayName || office.officeId} ({office.officeId})</option>
                 ))}
               </select>
-              <div className="form-text">When SUPER opens Office or Office Admin tabs, this selected office is passed to the backend.</div>
+              <div className="form-text">Office Admin uses this selection. It does not change your assigned office.</div>
+              {officeContextError && <div className="text-danger" role="alert">{officeContextError}</div>}
             </div>
           )}
           {!isSuper && (
@@ -2082,7 +2095,9 @@ function AdminPanel({
               ) : (
                 <input className="form-control" value={inheritedOfficeId} readOnly aria-label="Inherited office" />
               )}
-              {!isSuperAdministration && <div className="form-text">Inherited from your office-admin account.</div>}
+              {!isSuperAdministration && <div className="form-text">{selectedOfficeId
+                ? 'Uses the selected office context.'
+                : 'Inherited from your office-admin account.'}</div>}
             </div>
 
             <div className="col-md-3">
