@@ -132,11 +132,21 @@ Krystal load-balancer path.
 
 `FieldCryptoService` provides AES-256-GCM field encryption. The passphrase and master salt must be supplied externally and shared by every backend instance accessing the same data.
 
-Encrypted content includes patient names, telephone numbers, prescriptions, note subjects, note bodies and TOTP secrets. Dates required for sorting may remain clear. Deterministic HMAC values support equality lookup without searchable plaintext.
+Encrypted content includes patient names, telephone numbers, prescriptions, note subjects, note bodies and TOTP secrets, as well as current and pending account emails and office contact emails after the email migration. Dates required for sorting may remain clear. Deterministic HMAC values support equality lookup without storing the address in plaintext; they reveal when indexed values match. Pre-migration backups can still contain plaintext email.
 
 Never change `FIELD_CRYPTO_PASSPHRASE` or `FIELD_CRYPTO_MASTER_SALT_B64` after storing data except through the documented rotation procedure.
 
 See [README-Encrypted-Clinical-Fields.md](README-Encrypted-Clinical-Fields.md).
+
+### Encryption review: quantum and AI-enabled threats
+
+**Decision: retain AES-256-GCM for database fields and plan a separate post-quantum transition for public-key cryptography.** The reviewed code (commit `de2ecfa`) derives separate AES and HMAC-SHA256 lookup keys from the configured passphrase and master salt using PBKDF2-HMAC-SHA256 with distinct purpose labels. It does not wrap those keys with RSA.
+
+The local TLS certificate script generates an RSA-2048 key. An earlier production observation showed a 4096-bit RSA leaf certificate at Krystal; that is historical evidence, not a current deployment check. A larger RSA key improves classical security but does not make RSA quantum-resistant. A certificate key is also not evidence of the negotiated TLS key agreement. The [NCSC post-quantum guidance](https://www.ncsc.gov.uk/whitepaper/next-steps-preparing-for-post-quantum-cryptography) supports retaining suitably sized symmetric encryption and migrating vulnerable public-key mechanisms. [ML-KEM](https://csrc.nist.gov/pubs/fips/203/final) establishes keys; it does not replace AES field encryption.
+
+- **Protect the data now.** Use a high-entropy passphrase, keep it out of Git, images, logs and database backups, verify GCM nonce handling, and test restoration and offline key rotation. Check that every rotator version in use covers encrypted email and regenerates the keyed email index.
+- **Defend against AI-enabled attacks.** The [NCSC AI threat assessment](https://www.ncsc.gov.uk/sites/default/files/pdfs/publication/impact-ai-cyber-threat-now-2027.pdf) points to accelerated reconnaissance, vulnerability research and social engineering. Prioritise phishing-resistant MFA for privileged users, prompt patching, server-side tests for cross-office access, and alerting. Field encryption does not prevent abuse of an authorised session or compromised backend.
+- **Plan TLS migration by connection.** Check browser-to-Krystal, Krystal-to-origin and application-to-Atlas separately, including whether the origin hop is encrypted. Ask providers what hybrid post-quantum key agreement they support and how to verify negotiation. Prioritise links carrying long-lived confidential data that could be captured now and decrypted later. The [UK NCSC planning milestones](https://www.ncsc.gov.uk/guidance/pqc-migration-timelines) are discovery and planning by 2028, priority work by 2031, and completion by 2035; they are not attack forecasts.
 
 ## Repository layout
 
