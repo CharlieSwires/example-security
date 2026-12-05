@@ -365,6 +365,28 @@ public IPv4 address and do not provide this separation.
 See [RUNBOOK-Rate-Limiting-And-DDoS-Test.md](RUNBOOK-Rate-Limiting-And-DDoS-Test.md)
 for the authorised test procedure, interpretation and emergency stop criteria.
 
+### Mixed load with an independent user on 5G
+
+On 5 December 2026, one public IP generated unauthenticated GET requests to `/ExampleSecurity/api/csrf` through the Krystal load balancer. An Office Admin independently used the application from a different public IP in Melbourne, Australia, over a 5G hotspot.
+
+The load tester was configured for 50 virtual users, a 10-second ramp, a 40-request/s cap, zero think time and a 300-second duration. The run was manually stopped after **3 min 35 sec** (20:56:01 to 20:59:36 GMT); it did not run for the configured five minutes.
+
+| Load generator metric | Result |
+|---|---:|
+| Requests | 8,144 |
+| Successful responses | 6,480 |
+| HTTP 429 (intentional throttling) | 1,663 (20.4%) |
+| Other HTTP failures | 0 |
+| Transport failures | 1 |
+| Probe latency (mean / p95 / p99 / max) | 16 / 20 / 60 / 247 ms |
+
+The dashboard reported **28.28 req/s**. Dividing the attempt count by the 215-second log window gives about **37.9 attempted requests/s**. The dashboard’s measurement window was not verified; the two figures should not be treated as interchangeable. The latency figures describe the GET probe, not the Melbourne user’s workflows.
+
+**Audit evidence.** During the logged load window, the Office Admin audit excerpt records four successful account creations, three deletions, five role changes and two contact updates. The 20:59:39 deletion happened after the stop and is excluded from those counts. Further successful audit entries followed the stop. The user reported a barely noticeable dip when creating accounts, which was still perceptible after the load stopped. The audit timestamps show when actions were recorded, not how long each took. No timed baseline or recovery interval was recorded.
+
+**Conclusion.** In this run, the limiter rejected excess requests from one source while a separate user could still complete authenticated administrative writes over a long-distance mobile connection. That is useful evidence of continued usability under this specific load, not a capacity claim about 50 concurrent staff users or proof of distributed denial-of-service protection. The next check is to time the same administrative workflows before, during and after a repeat run and reconcile throughput against the raw export.
+
+
 ## Production deployment
 
 The production design uses two application nodes behind the Krystal load balancer with MongoDB Atlas providing the application database and shared sessions. Every backend node must use the same MongoDB connection, encryption material, session collection, OAuth credentials and externally visible URLs.
