@@ -436,20 +436,30 @@ Add the intended licence before distributing the project. Secure production oper
 
 # Login Screens
 
-<img src="Screenshot 2026-09-09 213019.png" alt="Login screen initial with password and OAuth2" width="900">
-<img src="Screenshot 2026-09-09 213103.png" alt="Login screen Authy MFA" width="900">
+<img src="images/Screenshot 2026-09-09 213019.png" alt="Login screen initial with password and OAuth2" width="900"/>
+<img src="images/Screenshot 2026-09-09 213103.png" alt="Login screen Authy MFA" width="900"/>
 
-# Super Screen
 
-<img src="Screenshot 2026-09-09 213218.png" alt="Super screen top" width="900">
-<img src="Screenshot 2026-09-09 213302.png" alt="Super screen bottom" width="900">
+# Patient screen
 
-# HQ Screen
+<img src="images/Screenshot 2026-12-11 195408.png" alt="Patient" width="900"/>
 
-<img src="Screenshot 2026-09-04 193027.png" alt="HQ Screen top" width="900">
-<img src="Screenshot 2026-09-04 193055.png" alt="HQ screen bottom" width="900">
+# Office screen
+
+<img src="images/Screenshot 2026-12-11 195540.png" alt="Office" width="900"/>
 
 # Office Admin Screen
 
-<img src="Screenshot 2026-09-04 193159.png" alt="Office Admin screen top" width="900">
-<img src="Screenshot 2026-09-04 193221.png" alt="Office Admin screen bottom" width="900">
+<img src="images/Screenshot 2026-12-11 195640.png" alt="Office Admin 1" width="900"/>
+<img src="images/Screenshot 2026-12-11 195734.png" alt="Office Admin 2" width="900"/>
+
+# HQ Screen
+
+<img src="images/Screenshot 2026-12-11 195814.png" alt="HQ" width="900"/>
+
+# Super Screen
+
+<img src="images/Screenshot 2026-12-11 195908.png" alt="Super 1" width="900"/>
+<img src="images/Screenshot 2026-12-11 195949.png" alt="Super 2" width="900"/>
+
+
