@@ -30,6 +30,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 
@@ -83,7 +84,7 @@ public class OfficeAppointmentController {
 
 
     @GetMapping("/api/office-admin/patients/{username}")
-    public PatientLookupDto lookupPatientForAppointment(
+    public AppointmentPatientOptions lookupPatientForAppointment(
             @PathVariable String username,
             @RequestParam(required = false) String officeId,
             Authentication authentication
@@ -93,30 +94,21 @@ public class OfficeAppointmentController {
         AppUser patient = userRepository.findByUsername(patientUsername)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Patient username was not found"));
 
-        if (!patient.getRoles().contains(Role.PATIENT)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The selected user is not a PATIENT account");
-        }
-
-        String patientOfficeId = normalizeOfficeId(patient.getOfficeId());
-        if (patientOfficeId == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Patient does not have an officeId");
-        }
-        if (isHqOrSuper(current)) {
-            String selectedOfficeId = normalizeOfficeId(officeId);
-            if (selectedOfficeId != null && !selectedOfficeId.equals(patientOfficeId)) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Patient belongs to another office");
-            }
-        } else if (!requiredOfficeId(current).equals(patientOfficeId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Patient belongs to another office");
-        }
+        String patientOfficeId = patientOfficeForBooking(current, patient, officeId);
 
         String displayName = crypto.decryptNullable(patient.getDisplayNameEncrypted());
         String telephone = crypto.decryptNullable(patient.getTelephoneEncrypted());
-        return new PatientLookupDto(
+        return new AppointmentPatientOptions(
                 patient.getUsername(),
                 displayName == null ? patient.getUsername() : displayName,
                 telephone == null ? "" : telephone,
-                patientOfficeId
+                patientOfficeId,
+                clinicDisplayName(patientOfficeId),
+                userRepository.findByOfficeIdAndRolesContaining(patientOfficeId, Role.OFFICE).stream()
+                        .map(user -> new ClinicianOption(user.getUsername(), userDisplayName(user)))
+                        .sorted(Comparator.comparing(ClinicianOption::displayName, String.CASE_INSENSITIVE_ORDER)
+                                .thenComparing(ClinicianOption::username))
+                        .toList()
         );
     }
 
@@ -127,30 +119,15 @@ public class OfficeAppointmentController {
             Authentication authentication
     ) {
         AppUser current = currentUser(authentication);
-        String officeId = chooseOfficeId(current, request.officeId());
 
         String patientUsername = requireText(request.patientUsername(), "Patient username is required");
         AppUser patient = userRepository.findByUsername(patientUsername)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Patient username does not exist"));
-        String patientOfficeId = normalizeOfficeId(patient.getOfficeId());
-        if (patientOfficeId == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Patient does not have an officeId");
-        }
-        if (!patientOfficeId.equals(officeId) && !isHqOrSuper(current)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Patient belongs to another office");
-        }
-
-        String displayName = blankToNull(request.patientDisplayName());
-        if (displayName == null) {
-            displayName = crypto.decryptNullable(patient.getDisplayNameEncrypted());
-        }
-        if (displayName == null) {
-            displayName = patientUsername;
-        }
-        String telephone = blankToNull(request.patientTelephone());
-        if (telephone == null) {
-            telephone = crypto.decryptNullable(patient.getTelephoneEncrypted());
-        }
+        String officeId = patientOfficeForBooking(current, patient, request.officeId());
+        String clinicName = clinicDisplayName(officeId);
+        String clinicianName = requireClinicianName(request.clinicianUsername(), officeId);
+        String displayName = userDisplayName(patient);
+        String telephone = crypto.decryptNullable(patient.getTelephoneEncrypted());
 
         PatientAppointmentDocument document = new PatientAppointmentDocument();
         document.setPatientUsername(patientUsername);
@@ -162,8 +139,8 @@ public class OfficeAppointmentController {
         document.setAppointmentDate(request.appointmentDate() == null ? LocalDate.now() : request.appointmentDate());
         document.setAppointmentTime(blankToNull(request.appointmentTime()) == null ? "09:00" : request.appointmentTime().trim());
         document.setAppointmentType(blankToNull(request.appointmentType()) == null ? "Ophthalmic appointment" : request.appointmentType().trim());
-        document.setClinicNameEncrypted(crypto.encryptBlankAsNull(blankToNull(request.clinicName()) == null ? titleCaseOffice(officeId) + " Ophthalmic Clinic" : request.clinicName().trim()));
-        document.setClinicianEncrypted(crypto.encryptBlankAsNull(requireText(request.clinician(), "Clinician is required")));
+        document.setClinicNameEncrypted(crypto.encryptBlankAsNull(clinicName));
+        document.setClinicianEncrypted(crypto.encryptBlankAsNull(clinicianName));
         document.setPrescriptionEncrypted(null);
 
         return mapper.toDto(appointmentRepository.save(document));
@@ -182,6 +159,17 @@ public class OfficeAppointmentController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Appointment not found"));
         ensureCanAccessOfficeDocument(current, document);
 
+        String clinicianName = null;
+        if (request.clinicianUsername() != null) {
+            AppUser patient = userRepository.findByUsername(document.getPatientUsername())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Patient account not found"));
+            String officeId = patientOfficeForBooking(current, patient, document.getOfficeId());
+            if (!officeId.equals(normalizeOfficeId(document.getOfficeId()))) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Appointment has no matching patient office");
+            }
+            clinicDisplayName(officeId);
+            clinicianName = requireClinicianName(request.clinicianUsername(), officeId);
+        }
         if (request.appointmentDate() != null) {
             document.setAppointmentDate(request.appointmentDate());
         }
@@ -191,8 +179,8 @@ public class OfficeAppointmentController {
         if (blankToNull(request.appointmentType()) != null) {
             document.setAppointmentType(request.appointmentType().trim());
         }
-        if (request.clinician() != null) {
-            document.setClinicianEncrypted(crypto.encryptBlankAsNull(requireText(request.clinician(), "Clinician is required")));
+        if (clinicianName != null) {
+            document.setClinicianEncrypted(crypto.encryptBlankAsNull(clinicianName));
             document.setClinician(null);
         }
 
@@ -318,11 +306,47 @@ public class OfficeAppointmentController {
         }
     }
 
-    private String chooseOfficeId(AppUser current, String requestedOfficeId) {
-        if (isHqOrSuper(current)) {
-            return requireExistingOfficeId(requestedOfficeId);
+    public record AppointmentPatientOptions(String username, String displayName, String telephone,
+                                            String officeId, String clinicName, List<ClinicianOption> clinicians) {}
+
+    public record ClinicianOption(String username, String displayName) {}
+
+    private String patientOfficeForBooking(AppUser current, AppUser patient, String expectedOfficeId) {
+        if (patient.getRoles() == null || !patient.getRoles().contains(Role.PATIENT)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The selected user is not a PATIENT account");
         }
-        return requiredOfficeId(current);
+        String officeId = normalizeOfficeId(patient.getOfficeId());
+        if (officeId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Patient does not have an office");
+        }
+        String expected = normalizeOfficeId(expectedOfficeId);
+        if ((!isHqOrSuper(current) && !requiredOfficeId(current).equals(officeId))
+                || (expected != null && !expected.equals(officeId))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Patient belongs to another office");
+        }
+        return officeId;
+    }
+
+    private String clinicDisplayName(String officeId) {
+        var office = officeRepository.findByOfficeId(officeId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Patient office does not exist"));
+        String name = blankToNull(office.getDisplayName());
+        return name == null ? officeId : name;
+    }
+
+    private String userDisplayName(AppUser user) {
+        String name = blankToNull(crypto.decryptNullable(user.getDisplayNameEncrypted()));
+        return name == null ? user.getUsername() : name;
+    }
+
+    private String requireClinicianName(String username, String officeId) {
+        AppUser clinician = userRepository.findByUsername(requireText(username, "Select a clinician"))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selected clinician is unavailable"));
+        if (!officeId.equals(normalizeOfficeId(clinician.getOfficeId()))
+                || clinician.getRoles() == null || !clinician.getRoles().contains(Role.OFFICE)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select a clinician with the OFFICE role at the patient's clinic");
+        }
+        return userDisplayName(clinician);
     }
 
     private String requiredOfficeId(AppUser current) {
@@ -379,8 +403,4 @@ public class OfficeAppointmentController {
         return value.trim();
     }
 
-    private String titleCaseOffice(String officeId) {
-        if (officeId == null || officeId.isBlank()) return "Local";
-        return officeId.substring(0, 1).toUpperCase() + officeId.substring(1);
-    }
 }

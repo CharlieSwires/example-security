@@ -3,7 +3,7 @@ Copyright © 2026 Charlie's Tenacity Ltd. All rights reserved.
 
 This source code is proprietary and confidential. Unauthorised copying, modification, distribution or use is prohibited. 
 ============================================================================*/
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import './styles.css';
@@ -1274,14 +1274,10 @@ function OfficeAdminScreen({ session, selectedOfficeId = '' }) {
   const today = new Date().toISOString().slice(0, 10);
   const blankForm = {
     patientUsername: '',
-    patientDisplayName: '',
-    patientTelephone: '',
-    officeId: selectedOfficeId || '',
     appointmentDate: today,
     appointmentTime: '09:00',
     appointmentType: 'Sight test and refraction',
-    clinicName: '',
-    clinician: ''
+    clinicianUsername: ''
   };
 
   const [appointments, setAppointments] = useState([]);
@@ -1289,7 +1285,12 @@ function OfficeAdminScreen({ session, selectedOfficeId = '' }) {
   const [pageInfo, setPageInfo] = useState(readPagedPayload([]));
   const [form, setForm] = useState(blankForm);
   const [editingId, setEditingId] = useState(null);
-  const [editForm, setEditForm] = useState({ appointmentDate: today, appointmentTime: '09:00', appointmentType: '', clinician: '' });
+  const [editForm, setEditForm] = useState({ appointmentDate: today, appointmentTime: '09:00', appointmentType: '', clinicianUsername: '' });
+  const [patient, setPatient] = useState(null);
+  const [editOptions, setEditOptions] = useState([]);
+  const [editOptionsMessage, setEditOptionsMessage] = useState('');
+  const patientLookupSequence = useRef(0);
+  const editLookupSequence = useRef(0);
   const [movePatient, setMovePatient] = useState({ username: '', targetOfficeId: '' });
   const [moveClinician, setMoveClinician] = useState({ username: '', targetOfficeId: '' });
   const [message, setMessage] = useState('');
@@ -1314,7 +1315,6 @@ function OfficeAdminScreen({ session, selectedOfficeId = '' }) {
   }
 
   useEffect(() => {
-    if (selectedOfficeId) setForm(current => ({ ...current, officeId: selectedOfficeId }));
     loadAppointments();
   }, [selectedOfficeId, page]);
 
@@ -1323,58 +1323,82 @@ function OfficeAdminScreen({ session, selectedOfficeId = '' }) {
     return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(`${value}T00:00:00`));
   }
 
+  function changePatient(username) {
+    patientLookupSequence.current++;
+    setPatientLookupBusy(false);
+    setPatientLookupMessage('');
+    setPatient(null);
+    setForm(current => ({ ...current, patientUsername: username, clinicianUsername: '' }));
+  }
+
+  function bookingOptions(username, officeId) {
+    return apiFetch(withOfficeQuery(`/api/office-admin/patients/${encodeURIComponent(username)}`, officeId), { method: 'GET' });
+  }
+
   async function lookupPatient() {
     const username = form.patientUsername.trim();
+    if (!username) return;
+    const lookup = ++patientLookupSequence.current;
     setPatientLookupMessage('');
-    if (!username) {
-      setForm({ ...form, patientDisplayName: '', patientTelephone: '' });
-      return;
-    }
+    setPatient(null);
+    setForm(current => ({ ...current, clinicianUsername: '' }));
     setPatientLookupBusy(true);
     setError('');
     try {
-      const patient = await apiFetch(withOfficeQuery(`/api/office-admin/patients/${encodeURIComponent(username)}`, selectedOfficeId || form.officeId), { method: 'GET' });
-      setForm(current => ({
-        ...current,
-        patientUsername: patient.username ?? username,
-        patientDisplayName: patient.displayName ?? '',
-        patientTelephone: patient.telephone ?? '',
-        officeId: patient.officeId ?? current.officeId
-      }));
-      setPatientLookupMessage('Patient details loaded from the encrypted user record.');
+      const details = await bookingOptions(username, selectedOfficeId);
+      if (lookup !== patientLookupSequence.current) return;
+      setPatient(details);
+      setPatientLookupMessage(details.clinicians.length
+        ? 'Patient found. Select a clinician from their clinic.'
+        : 'No users with the OFFICE role are assigned to this clinic.');
     } catch (err) {
-      setPatientLookupMessage('');
-      setForm(current => ({ ...current, patientDisplayName: '', patientTelephone: '' }));
-      setError('Could not find that PATIENT user in your office. Check the username and office boundary.');
+      if (lookup === patientLookupSequence.current) setError(err.message);
     } finally {
-      setPatientLookupBusy(false);
+      if (lookup === patientLookupSequence.current) setPatientLookupBusy(false);
     }
   }
 
   async function createAppointment(event) {
     event.preventDefault();
+    if (!patient || !form.clinicianUsername) return;
     setMessage('');
     setError('');
     try {
-      await apiFetch('/api/office-admin/appointments', { method: 'POST', body: JSON.stringify(form) });
-      setForm({ ...blankForm, appointmentDate: form.appointmentDate, clinicName: form.clinicName, officeId: form.officeId });
+      await apiFetch('/api/office-admin/appointments', { method: 'POST', body: JSON.stringify({
+        ...form, patientUsername: patient.username, officeId: patient.officeId
+      }) });
+      changePatient('');
+      setForm({ ...blankForm, appointmentDate: form.appointmentDate });
       setMessage('Appointment created. OFFICE clinicians can now enter the prescription and notes.');
       await loadAppointments();
     } catch (err) {
-      setError('Could not create appointment. Check patient username, clinician and office boundary.');
+      setError(err.message);
     }
   }
 
-  function startEdit(appointment) {
+  async function startEdit(appointment) {
+    const lookup = ++editLookupSequence.current;
+    setEditOptions([]);
+    setEditOptionsMessage('Loading eligible clinicians…');
     setEditingId(appointment.id);
     setEditForm({
       appointmentDate: appointment.appointmentDate ?? today,
       appointmentTime: appointment.appointmentTime ?? '09:00',
       appointmentType: appointment.appointmentType ?? '',
-      clinician: appointment.clinician ?? ''
+      clinicianUsername: ''
     });
     setMessage('');
     setError('');
+    try {
+      const details = await bookingOptions(appointment.patientUsername, appointment.officeId);
+      if (lookup !== editLookupSequence.current) return;
+      setEditOptions(details.clinicians);
+      setEditOptionsMessage(details.clinicians.length ? '' : 'No eligible clinicians at this clinic.');
+    } catch (err) {
+      if (lookup === editLookupSequence.current) {
+        setEditOptionsMessage('Clinician options unavailable. You can still keep the current clinician.');
+      }
+    }
   }
 
   async function saveAppointmentAdmin(event) {
@@ -1385,13 +1409,13 @@ function OfficeAdminScreen({ session, selectedOfficeId = '' }) {
     try {
       await apiFetch(`/api/office-admin/appointments/${encodeURIComponent(editingId)}/admin`, {
         method: 'PUT',
-        body: JSON.stringify(editForm)
+        body: JSON.stringify({ ...editForm, clinicianUsername: editForm.clinicianUsername || undefined })
       });
       setEditingId(null);
       setMessage('Appointment updated.');
       await loadAppointments();
     } catch (err) {
-      setError('Could not update appointment.');
+      setError(err.message);
     }
   }
 
@@ -1457,27 +1481,30 @@ function OfficeAdminScreen({ session, selectedOfficeId = '' }) {
             <form onSubmit={createAppointment}>
               <label className="form-label">Patient username</label>
               <div className="input-group mb-2">
-                <input className="form-control" value={form.patientUsername} onChange={event => { setPatientLookupMessage(''); setForm({ ...form, patientUsername: event.target.value, patientDisplayName: '', patientTelephone: '' }); }} onBlur={lookupPatient} required />
+                <input className="form-control" value={form.patientUsername} onChange={event => changePatient(event.target.value)} required />
                 <button type="button" className="btn btn-outline-primary" onClick={lookupPatient} disabled={patientLookupBusy || !form.patientUsername.trim()}>{patientLookupBusy ? 'Loading...' : 'Lookup'}</button>
               </div>
               {patientLookupMessage && <div className="form-text text-success mb-2">{patientLookupMessage}</div>}
               <label className="form-label">Patient display name</label>
-              <input className="form-control mb-2" value={form.patientDisplayName} readOnly placeholder="Populated from patient username" />
+              <input className="form-control mb-2" value={patient?.displayName ?? ''} readOnly placeholder="Populated by lookup" />
               <label className="form-label">Patient telephone</label>
-              <input className="form-control mb-2" value={form.patientTelephone} readOnly placeholder="Populated from patient username" />
-              <label className="form-label">Office / clinic id</label>
-              <input className="form-control mb-2" value={form.officeId} onChange={event => setForm({ ...form, officeId: event.target.value })} readOnly={!!selectedOfficeId} />
+              <input className="form-control mb-2" value={patient?.telephone ?? ''} readOnly placeholder="Populated by lookup" />
+              <label className="form-label">Patient's clinic</label>
+              <input className="form-control mb-2" value={patient?.clinicName ?? ''} readOnly placeholder="Populated by lookup" />
               <div className="row g-2">
                 <div className="col-md-7"><label className="form-label">Appointment date</label><input className="form-control mb-2" type="date" value={form.appointmentDate} onChange={event => setForm({ ...form, appointmentDate: event.target.value })} required /></div>
                 <div className="col-md-5"><label className="form-label">Time</label><input className="form-control mb-2" type="time" value={form.appointmentTime} onChange={event => setForm({ ...form, appointmentTime: event.target.value })} required /></div>
               </div>
               <label className="form-label">Appointment type</label>
               <input className="form-control mb-2" value={form.appointmentType} onChange={event => setForm({ ...form, appointmentType: event.target.value })} required />
-              <label className="form-label">Clinic name</label>
-              <input className="form-control mb-2" value={form.clinicName} onChange={event => setForm({ ...form, clinicName: event.target.value })} required />
-              <label className="form-label">Clinician name</label>
-              <input className="form-control mb-3" value={form.clinician} onChange={event => setForm({ ...form, clinician: event.target.value })} placeholder="e.g. Ms L. Bennett, Optometrist" required />
-              <button className="btn btn-success w-100">Create appointment</button>
+              <label className="form-label" htmlFor="booking-clinician">Clinician</label>
+              <select id="booking-clinician" className="form-select mb-3" value={form.clinicianUsername}
+                onChange={event => setForm({ ...form, clinicianUsername: event.target.value })}
+                disabled={!patient?.clinicians.length} required>
+                <option value="">{patient ? 'Select a clinician' : 'Look up the patient first'}</option>
+                {(patient?.clinicians ?? []).map(option => <option key={option.username} value={option.username}>{option.displayName} ({option.username})</option>)}
+              </select>
+              <button className="btn btn-success w-100" disabled={!patient || !form.clinicianUsername}>Create appointment</button>
             </form>
           </div>
         </div>
@@ -1527,7 +1554,13 @@ function OfficeAdminScreen({ session, selectedOfficeId = '' }) {
                           <div className="col-md-3"><label className="form-label">Reschedule date</label><input className="form-control" type="date" value={editForm.appointmentDate} onChange={event => setEditForm({ ...editForm, appointmentDate: event.target.value })} /></div>
                           <div className="col-md-2"><label className="form-label">Time</label><input className="form-control" type="time" value={editForm.appointmentTime} onChange={event => setEditForm({ ...editForm, appointmentTime: event.target.value })} /></div>
                           <div className="col-md-3"><label className="form-label">Type</label><input className="form-control" value={editForm.appointmentType} onChange={event => setEditForm({ ...editForm, appointmentType: event.target.value })} /></div>
-                          <div className="col-md-2"><label className="form-label">Clinician</label><input className="form-control" value={editForm.clinician} onChange={event => setEditForm({ ...editForm, clinician: event.target.value })} /></div>
+                          <div className="col-md-2"><label className="form-label" htmlFor="edit-booking-clinician">Clinician</label>
+                            <select id="edit-booking-clinician" className="form-select" value={editForm.clinicianUsername} onChange={event => setEditForm({ ...editForm, clinicianUsername: event.target.value })}>
+                              <option value="">Keep {appointment.clinician || 'current clinician'}</option>
+                              {editOptions.map(option => <option key={option.username} value={option.username}>{option.displayName} ({option.username})</option>)}
+                            </select>
+                            {editOptionsMessage && <div className="form-text">{editOptionsMessage}</div>}
+                          </div>
                           <div className="col-md-2 d-flex gap-2"><button className="btn btn-success">Save</button><button type="button" className="btn btn-outline-secondary" onClick={() => setEditingId(null)}>Cancel</button></div>
                         </form>
                       </td></tr>
@@ -1548,7 +1581,7 @@ function OfficeAdminScreen({ session, selectedOfficeId = '' }) {
       managedRoles={OFFICE_ADMIN_MANAGED_ROLES}
       endpointBase="/api/office-admin/users"
       selectedOfficeId={selectedOfficeId}
-      defaultOfficeId={selectedOfficeId || form.officeId}
+      defaultOfficeId={selectedOfficeId || session.officeId}
     />
     </>
   );

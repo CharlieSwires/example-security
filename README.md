@@ -30,6 +30,8 @@ It is a reference implementation, not a certified clinical product. A real deplo
 - Patients view their own appointments, clinician and prescription information read-only.
 - Office users work with appointments and clinical records for their assigned practice.
 - Office administrators manage permitted users and appointments within their practice.
+- To book an appointment, open **Office admin**, enter the patient username and click **Lookup**. The patient's assigned office supplies the clinic name; neither field needs to be typed. Select a clinician from the users at that office who hold the **OFFICE** role. For HQ and SUPER, the patient must match the active office chosen in the dashboard. If no clinicians are listed, check that the intended clinician has the OFFICE role and is assigned to that office.
+- When editing an appointment, keep the recorded clinician or select an eligible replacement. Existing appointment labels remain readable without a database migration.
 - HQ users manage offices and move patients or clinicians between practices.
 - SUPER users administer the system and select an office context.
 - Every newly created user must belong to an existing office. SUPER selects the office explicitly; an `OFFICE_ADMIN` creation always inherits the administrator's own office and cannot override it in the request.
@@ -442,7 +444,7 @@ Add the intended licence before distributing the project. Secure production oper
 
 # Patient screen
 
-<img src="images/Screenshot 2026-12-11 195408.png" alt="Patient" width="900"/>
+<img src="images/Screenshot 2026-12-12 215017.png" alt="Patient" width="900"/>
 
 # Office screen
 
@@ -450,7 +452,7 @@ Add the intended licence before distributing the project. Secure production oper
 
 # Office Admin Screen
 
-<img src="images/Screenshot 2026-12-11 195640.png" alt="Office Admin 1" width="900"/>
+<img src="images/Screenshot 2026-12-12 214032.png" alt="Office Admin 1" width="900"/>
 <img src="images/Screenshot 2026-12-11 195734.png" alt="Office Admin 2" width="900"/>
 
 # HQ Screen
