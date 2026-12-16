@@ -27,20 +27,20 @@ public class CryptoRotationController {
         this.auditService = auditService;
     }
 
-    @PostMapping("/rotate")
-    @PreAuthorize("hasRole('SUPER')")
-    public CryptoKeyRotationResponse rotate(@Valid @RequestBody CryptoKeyRotationRequest request,
-                                            Authentication authentication,
-                                            HttpServletRequest httpRequest) {
-        try {
-            CryptoKeyRotationResponse response = cryptoRotationService.rotate(request);
-            auditService.record("FIELD_CRYPTO_ROTATED", authentication.getName(), response.rotationId(),
-                    true, "rotation_completed", httpRequest);
-            return response;
-        } catch (RuntimeException ex) {
-            auditService.record("FIELD_CRYPTO_ROTATION_FAILED", authentication.getName(), null,
-                    false, "rotation_rejected_or_failed", httpRequest);
-            throw ex;
-        }
-    }
+//    @PostMapping("/rotate")
+//    @PreAuthorize("hasRole('SUPER')")
+//    public CryptoKeyRotationResponse rotate(@Valid @RequestBody CryptoKeyRotationRequest request,
+//                                            Authentication authentication,
+//                                            HttpServletRequest httpRequest) {
+//        try {
+//            CryptoKeyRotationResponse response = cryptoRotationService.rotate(request);
+//            auditService.record("FIELD_CRYPTO_ROTATED", authentication.getName(), response.rotationId(),
+//                    true, "rotation_completed", httpRequest);
+//            return response;
+//        } catch (RuntimeException ex) {
+//            auditService.record("FIELD_CRYPTO_ROTATION_FAILED", authentication.getName(), null,
+//                    false, "rotation_rejected_or_failed", httpRequest);
+//            throw ex;
+//        }
+//    }
 }

@@ -30,11 +30,10 @@ It is a reference implementation, not a certified clinical product. A real deplo
 - Patients view their own appointments, clinician and prescription information read-only.
 - Office users work with appointments and clinical records for their assigned practice.
 - Office administrators manage permitted users and appointments within their practice.
-- To book an appointment, open **Office admin**, enter the patient username and click **Lookup**. The patient's assigned office supplies the clinic name; neither field needs to be typed. Select a clinician from the users at that office who hold the **OFFICE** role. For HQ and SUPER, the patient must match the active office chosen in the dashboard. If no clinicians are listed, check that the intended clinician has the OFFICE role and is assigned to that office.
-- When editing an appointment, keep the recorded clinician or select an eligible replacement. Existing appointment labels remain readable without a database migration.
+- Office administrators [book and reschedule appointments](#book-or-change-an-appointment) with a clinician from the patient's clinic.
 - HQ users manage offices and move patients or clinicians between practices.
 - SUPER users administer the system and select an office context.
-- Every newly created user must belong to an existing office. SUPER selects the office explicitly; an `OFFICE_ADMIN` creation always inherits the administrator's own office and cannot override it in the request.
+- A new user created through user administration must belong to an existing office. In **Super admin**, SUPER selects the office in the form. In **Office admin**, a clinic-only administrator inherits their own office, while HQ and SUPER use the active office context.
 - SUPER can edit a user's long name, telephone and office. `OFFICE_ADMIN` can edit long name and telephone only for permitted users in its own office.
 - Names, telephone numbers, prescriptions and clinical notes are encrypted at rest.
 - Current prescriptions and dated historical note prescriptions are retained separately.
@@ -52,7 +51,16 @@ It is a reference implementation, not a certified clinical product. A real deplo
 | `HQ` | Cross-office management and office-level transfers |
 | `SUPER` | Global administration and selectable office context |
 
-For `PATIENT`, `OFFICE`, `OFFICE_ADMIN` and `HQ`, the associated office is displayed read-only. `SUPER` retains the office selector. Roles and office assignments always come from the MongoDB `AppUser` record.
+The associated office is read-only for non-SUPER users. **HQ** and **SUPER** can separately select an **active office** for Office admin tasks. This does not change their assigned office. Only SUPER passes the active office selection to the **Office / clinicians** tab, and only SUPER can open **Super admin**.
+
+### Book or change an appointment
+
+1. Open **Office admin**. If you are HQ or SUPER, select the clinic in the active office selector first.
+2. Enter the patient username and click **Lookup**. Check the returned patient details and the read-only **Patient's clinic**. The office ID identifies the patient's assigned office; the clinic name is that office's display name, not the clinician's.
+3. Set the date, time and appointment type. In **Clinician**, choose a user assigned to the same clinic who holds the **OFFICE** role, then click **Create appointment**. If the list is empty, check the clinician's role and office assignment.
+4. To reschedule, choose **Edit** in the appointment list. Keep the recorded clinician or select an eligible replacement.
+
+The backend derives the office from the patient and rechecks the clinician's role and office at save time. Existing appointments keep their recorded labels unless changed; the booking update itself requires no database migration.
 
 ## Authentication
 
@@ -158,7 +166,6 @@ frontend/                   React/Vite frontend and Nginx configuration
 load-balancer/              Nginx configuration used only in replica mode
 mongo-init/                 Authenticated local MongoDB bootstrap
 infrastructure/             Krystal Terraform and deployment scripts
-monitoring-desktop/         Java 17 Swing external monitor and Twilio alerts
 deployment/krystal/         Krystal deployment support
 docker-compose.yml          Default one-frontend/one-backend environment
 docker-compose.scaled.yml   Replica mode with the Nginx load-balancer
@@ -300,10 +307,10 @@ telephone and request a new email. The current email stays active until the
 user clicks the verification link sent to the new address. These controls do
 not change roles, office assignments or historical appointment records.
 
-| Operation | `OFFICE_ADMIN` | `SUPER` |
+| Operation | Office admin tab | Super admin tab (SUPER only) |
 |---|---|---|
-| Create user | Office is inherited from the signed-in administrator | An existing office must be selected |
-| Edit long name and telephone | Users in the administrator's own office only | Any user |
+| Create user | Assigned office for clinic-only admins; active office for HQ and SUPER | An existing office must be selected |
+| Edit long name and telephone | Permitted users within the relevant office | Any user |
 | Change office | Not permitted | Permitted; target office must exist |
 | Assign roles | `PATIENT`, `OFFICE`, `OFFICE_ADMIN` only | Any application role |
 
@@ -429,7 +436,7 @@ See [RUNBOOK-Monitoring-And-Alerts.md](RUNBOOK-Monitoring-And-Alerts.md) for ins
 - [Monitoring and Twilio alert runbook](RUNBOOK-Monitoring-And-Alerts.md)
 - [Rate limiting and DDoS-resilience testing](RUNBOOK-Rate-Limiting-And-DDoS-Test.md)
 - [Patient portal appointments](README-Patient-Portal-Appointments.md)
-- [Office appointment and clinical flow](README-Office-Appointment-Clinical-Flow.md)
+- [Current appointment booking and clinician selection](#book-or-change-an-appointment)
 - [HQ offices and SUPER context](README-HQ-Offices-And-Super-Context.md)
 
 ## Licence and suitability
